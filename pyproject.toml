@@ -1,0 +1,47 @@
+# Tooling-only configuration. Dependencies are managed via requirements.txt.
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = [
+    "platform_core/storage/postgres/migrations/versions",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # bugbear
+    "UP",  # pyupgrade
+    "SIM", # simplify
+]
+ignore = [
+    "E501",   # line length handled by formatter
+    "B008",   # function-call-in-default-arg (FastAPI uses Depends())
+    "SIM105", # try/except/pass is intentional for fail-open tracer hooks
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/__init__.py" = ["F401"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = false
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_return_any = false
+disallow_untyped_defs = false
+exclude = [
+    "platform_core/storage/postgres/migrations/",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-q --strict-markers"
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]

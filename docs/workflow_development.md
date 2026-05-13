@@ -1,0 +1,127 @@
+# Workflow development guide
+
+This page tells a workflow team how to build a new workflow on top of the platform.
+
+## TL;DR
+
+1. Copy `workflows/workflow_one/` to `workflows/<your_workflow>/`.
+2. Replace the nodes, DSPy modules, and tools with your own.
+3. Register the workflow in `workflows/workflow_registry.py`.
+4. Seed runtime config for each tenant.
+5. Trigger via the API.
+
+## Folder contract
+
+```
+workflows/<your_workflow>/
+  workflow.py        # exposes build_graph(ctx) -> CompiledStateGraph
+  nodes/             # one module per LangGraph node
+  agents/            # named bundles of (prompt + skill + agent_config + dspy module)
+  dspy/
+    signatures/
+    generators/
+    reviewers/
+    evaluators/
+  tools/             # @register_tool definitions
+  evaluators/        # offline evaluation entry points
+  README.md
+```
+
+The platform only requires `workflow.py:build_graph(ctx)`. Everything else is convention.
+
+## Node contract
+
+```python
+from platform_core.observability.tracing.trace_decorator import traced
+from platform_core.shared.enums import TraceKind
+
+@traced(name="<your_workflow>.<node_name>", kind=TraceKind.NODE)
+async def my_node(state: dict, *, ctx) -> dict:
+    # ctx.exec is the NodeExecutor, pre-bound to (tenant_id, workflow_name)
+    prompt = await ctx.exec.get_prompt(agent_name="agent_one", key="draft")
+    skill = await ctx.exec.get_skill(agent_name="agent_one", key="house_style")
+    hits = await ctx.exec.retrieve(state["input"]["topic"], k=5)
+
+    composed = ctx.exec.build_llm_context(
+        prompt=prompt, skill_md=skill, retrieval_hits=hits,
+    )
+
+    cfg = await ctx.exec.get_agent_config(agent_name="agent_one")
+    import dspy
+    with dspy.context(lm=ctx.exec.make_dspy_lm(cfg.model)):
+        prediction = MyDspyModule()(input=composed)
+
+    return {"draft": prediction.answer}
+```
+
+Return a `dict` with the **state keys you want to update**. LangGraph merges
+the dict into state. Do not mutate `state` in place.
+
+### Reserved state keys
+
+The platform reserves these keys in `WorkflowState`:
+
+- `input`  — original API payload, do not modify
+- `output` — workflow's terminal result, set by the final node
+- `errors` — optional list of error breadcrumbs
+- `trace`  — optional list of debug breadcrumbs
+
+## Agent helper
+
+Agents are not a platform abstraction; they're a workflow convenience.
+See `workflows/workflow_one/agents/_agent_loader.py` for a 30-line helper
+that bundles `(prompt, skill, model_config)` for a given `agent_name`.
+
+## Custom tools
+
+```python
+# workflows/<your_workflow>/tools/custom_tools.py
+from platform_core.tools.registry.tool_registry import register_tool
+
+@register_tool("<your_workflow>.my_tool", description="...")
+async def my_tool(arg: str) -> str:
+    return arg.upper()
+```
+
+Importing the workflow package registers the tool. Invoke with:
+
+```python
+result = await ctx.exec.invoke_tool("<your_workflow>.my_tool", arg="hello")
+```
+
+## Registering the workflow
+
+```python
+# workflows/workflow_registry.py
+
+def _build_my_workflow(ctx):
+    from workflows.my_workflow.workflow import build_graph
+    return build_graph(ctx)
+
+WORKFLOW_REGISTRY["my_workflow"] = _build_my_workflow
+```
+
+Inline-import the builder so removing one workflow folder cannot break others.
+
+## Runtime configuration
+
+For each tenant that should run the workflow, seed:
+
+| Table | What to seed |
+|---|---|
+| `tenants` | one row per tenant |
+| `prompts` | `(tenant_id, workflow_name, agent_name, key, version, content)` per agent prompt |
+| `skills` | optional markdown skills per agent |
+| `agent_configs` | one row per `(tenant_id, workflow_name, agent_name)` with `model_config` JSON |
+| `mcp_configs` | optional, one row per MCP server the workflow needs |
+| `evaluation_sets` | optional, `entity_type` is `'workflow'` or `'agent'` |
+| `vector_documents` | optional retrieval corpus |
+
+See [`docs/onboarding_guide.md`](onboarding_guide.md) for SQL examples.
+
+## Tracing
+
+Every async helper that does meaningful work should be wrapped in `@traced`.
+The platform already wraps DSPy / tools / MCP / retrieval / LiteLLM calls,
+so you only need to decorate **your nodes** and any custom helpers you
+care about seeing in Langfuse.
