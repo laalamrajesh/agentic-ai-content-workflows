@@ -60,3 +60,4 @@ htmlcov/
 *.log
 logs/
 .specstory/
+env*
