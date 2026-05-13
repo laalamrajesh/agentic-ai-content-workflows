@@ -1,5 +1,15 @@
 """Top-level executor for a single SQS message.
 
+Lifecycle:
+1. Parse the message body.
+2. Open a transactional DB session.
+3. Mark the execution row ``running``.
+4. Build :class:`ExecutionContext` (tenant-scoped repos via
+   :class:`NodeExecutor`).
+5. Resolve the workflow's compiled LangGraph from the registry.
+6. Run it through :class:`WorkflowRunner`.
+7. Mark the execution row ``succeeded`` or ``failed`` accordingly.
+
 Handles two message types:
   execute_run  — initial workflow invocation (default)
   resume_run   — HITL resume (re-enters interrupted graph via Command(resume=...))

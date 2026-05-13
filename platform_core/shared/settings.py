@@ -70,8 +70,6 @@ class Settings(BaseSettings):
     # ----------------------------------------------------------- langgraph
     LANGGRAPH_CHECKPOINTER: str = "memory"
     LANGGRAPH_CHECKPOINTER_DSN: str | None = None
-    DEFAULT_TENANT_ID: str = "nxt"
-    ALLOW_DEFAULT_TENANT: bool = True
     MAX_RETRIES: int = 3
 
 

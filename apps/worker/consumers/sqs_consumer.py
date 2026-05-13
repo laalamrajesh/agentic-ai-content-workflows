@@ -1,4 +1,11 @@
-"""Async SQS long-polling consumer."""
+"""Async SQS long-polling consumer.
+
+The consumer is intentionally simple: it pulls a batch, processes each
+message in parallel up to ``WORKER_CONCURRENCY``, and deletes only the
+messages that processed successfully. Failed messages are left in the
+queue for SQS visibility-timeout retries (and DLQ if configured at the
+queue level).
+"""
 
 from __future__ import annotations
 
@@ -67,6 +74,8 @@ class SQSConsumer:
                     )
                 except Exception as exc:
                     log.error("worker.receive_failed", error=str(exc))
+                     # Backoff briefly before retrying so a misconfigured
+                    # queue URL doesn't spin a hot loop.
                     await asyncio.sleep(2)
                     continue
 
@@ -94,6 +103,7 @@ class SQSConsumer:
                 await self._handler(body, attrs)
             except Exception as exc:
                 log.error("worker.message_failed", error=str(exc))
+                 # Leave message in queue for retry / DLQ.
                 return
             try:
                 await sqs.delete_message(QueueUrl=self._queue_url, ReceiptHandle=receipt)
