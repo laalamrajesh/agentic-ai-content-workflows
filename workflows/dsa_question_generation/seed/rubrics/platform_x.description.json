@@ -1,0 +1,13 @@
+{
+  "platform": "platform_x",
+  "artefact_kind": "description",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "clarity", "label": "Problem Clarity", "weight": 0.25, "description": "Problem statement is unambiguous, well-structured, and self-contained."},
+    {"id": "completeness", "label": "Completeness", "weight": 0.25, "description": "All required sections present: statement, input/output format, constraints, examples."},
+    {"id": "constraints", "label": "Constraint Quality", "weight": 0.20, "description": "Constraints are explicit, use correct notation (1 ≤ n ≤ 10^5), and are mathematically sound."},
+    {"id": "examples", "label": "Example Quality", "weight": 0.20, "description": "Examples are diverse, cover edge cases, and include step-by-step explanations."},
+    {"id": "style", "label": "Writing Style", "weight": 0.10, "description": "Language is professional, grammatically correct, and uses consistent terminology."}
+  ]
+}

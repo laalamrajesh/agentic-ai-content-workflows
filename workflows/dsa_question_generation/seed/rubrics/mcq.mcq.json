@@ -1,0 +1,12 @@
+{
+  "platform": "mcq",
+  "artefact_kind": "mcq",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "correctness", "label": "Answer Correctness", "weight": 0.40, "description": "Correct answers are actually correct and well-justified."},
+    {"id": "distractors", "label": "Distractor Quality", "weight": 0.25, "description": "Incorrect options are plausible and represent common mistakes."},
+    {"id": "coverage", "label": "Topic Coverage", "weight": 0.20, "description": "Questions cover diverse aspects of the problem."},
+    {"id": "clarity", "label": "Question Clarity", "weight": 0.15, "description": "Questions are unambiguous and grammatically correct."}
+  ]
+}

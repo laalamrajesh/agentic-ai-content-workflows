@@ -25,3 +25,9 @@ class WorkflowState(TypedDict, total=False):
     output: dict[str, Any]
     errors: list[str]
     trace: list[dict[str, Any]]
+
+    # Generic HITL capability keys (workflows opt in by setting these)
+    human_required: bool
+    resume_continue_key: str | None
+    human_gate_payload: dict[str, Any] | None
+    last_node: str | None

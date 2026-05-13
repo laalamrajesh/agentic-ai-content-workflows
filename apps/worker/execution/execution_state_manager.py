@@ -32,11 +32,16 @@ class ExecutionStateManager:
     async def mark_succeeded(self, execution_id: UUID, *, output: dict[str, Any]) -> None:
         await self._repo.mark_succeeded(execution_id, output=output)
 
-    async def mark_failed(self, execution_id: UUID, *, exc: BaseException) -> None:
-        # Truncate so monstrously long tracebacks don't blow up Postgres
-        # row size or downstream UIs.
-        message = truncate(
-            "".join(traceback.format_exception_only(type(exc), exc)).strip(),
-            500,
-        )
-        await self._repo.mark_failed(execution_id, error=message)
+    async def mark_failed(
+        self,
+        execution_id: UUID,
+        *,
+        exc: BaseException | None = None,
+        error: str | None = None,
+    ) -> None:
+        if error is None and exc is not None:
+            error = truncate(
+                "".join(traceback.format_exception_only(type(exc), exc)).strip(),
+                500,
+            )
+        await self._repo.mark_failed(execution_id, error=error or "")

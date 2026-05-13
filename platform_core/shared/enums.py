@@ -8,6 +8,7 @@ from enum import StrEnum
 class ExecutionStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
+    AWAITING_HUMAN = "awaiting_human"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
 

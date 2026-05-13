@@ -1,0 +1,11 @@
+{
+  "platform": "platform_x",
+  "artefact_kind": "topics",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "accuracy", "label": "Topic Accuracy", "weight": 0.50, "description": "Identified topics correctly reflect the algorithmic content of the problem."},
+    {"id": "completeness", "label": "Topic Completeness", "weight": 0.30, "description": "All relevant topics are identified; no significant topics missing."},
+    {"id": "specificity", "label": "Specificity", "weight": 0.20, "description": "Topics are specific enough to be useful for filtering (not overly broad)."}
+  ]
+}

@@ -75,3 +75,90 @@ Every workflow lives entirely under `workflows/<workflow>/`. The platform expose
 - Spans cover: workflow execution, node execution, DSPy execution, tool calls, MCP calls, retrieval, embeddings, LLM calls. Token usage and latency are reported automatically by LiteLLM's Langfuse integration.
 
 See [`docs/langfuse_setup.md`](langfuse_setup.md).
+
+## DSA Question Generation Workflow
+
+The `dsa_question_generation` workflow is the first production workflow in this platform,
+migrated from `l4-agent-content-platform` POC.
+
+### Use Cases
+
+| Use Case | Input | Output |
+|----------|-------|--------|
+| UC-A | URL to a coding problem | Full question + all artefacts |
+| UC-B | Image or raw text | OAHelper + Platform X format |
+| UC-C | Competitor platform URL | Scraped + normalized competitor question |
+| UC-D | Document / batch | Segmented + per-question sub-runs |
+| UC-EDITORIAL | question_id_anchor | Multi-approach editorial |
+| UC-MCQ | question_id_anchor | MCQ + MMCQ + textual question bank |
+
+### API Endpoints
+
+All endpoints require `X-Tenant-Id` header.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | /v1/runs | Create a new run |
+| GET | /v1/runs | List runs (paginated) |
+| GET | /v1/runs/{id} | Get run snapshot |
+| POST | /v1/runs/{id}/resume | Resume HITL-interrupted run |
+| GET | /v1/runs/{id}/stream | SSE event stream |
+| GET | /v1/library/questions | List generated questions |
+| GET | /v1/library/questions/{ulid} | Get question + artefacts |
+| POST | /v1/library/questions/{ulid}/generate-editorial | Trigger editorial generation |
+| POST | /v1/library/questions/{ulid}/generate-mcq | Trigger MCQ generation |
+| GET | /v1/competitors/platforms | List supported platforms |
+| GET | /v1/evals/summary | Eval run summaries |
+| POST | /v1/feedback | Submit human feedback |
+| GET | /v1/admin/agent-configs | List agent model configs |
+| PUT | /v1/admin/agent-configs/{name} | Update agent model config |
+| GET | /v1/skills | List skill DB rows |
+
+### Data Model
+
+All question data, artefacts, competitor questions, feedback, and mistake patterns
+are stored in `vector_documents` using `doc_id` to distinguish entity kinds:
+
+| doc_id | Entity |
+|--------|--------|
+| `question` | Generated questions |
+| `artefact` | Question artefacts (description, solution, etc.) |
+| `competitor_question` | Scraped competitor problems |
+| `feedback` | Human feedback records |
+| `mistake_pattern` | Distilled mistake guidelines |
+| `eval_example` | Offline evaluation examples |
+
+Review points are stored in `vector_review_points` with `node_name` and `run_id` columns.
+
+Transactional state lives in:
+- `runs` — per-tenant run records linking to `workflow_executions`
+- `approval_queue` — items awaiting manual approval
+- `eval_runs` — offline eval run summaries
+- `concept_taxonomy` — DSA concept hierarchy
+- `question_concept_map` — question → concept soft-pointer mapping
+- `competitor_concept_map` — competitor question → concept mapping
+
+### Multi-Tenancy
+
+Every DB query is scoped by `tenant_id`. The `X-Tenant-Id` HTTP header is required
+for all API calls. For development, set `ALLOW_DEFAULT_TENANT=true` and
+`DEFAULT_TENANT_ID=dev-tenant`.
+
+### HITL (Human-In-The-Loop)
+
+When a reviewer grades an artefact as `NEEDS_REVIEW` and retry limit is reached,
+the graph interrupts via `GraphInterrupt`. The worker sets the run status to
+`AWAITING_HUMAN` and stores `gate_payload` in `workflow_executions`.
+
+The frontend polls `GET /v1/runs/{id}` until status is `AWAITING_HUMAN`,
+then presents the review UI. The human approves/edits via `POST /v1/runs/{id}/resume`.
+
+### SSE Events
+
+The `GET /v1/runs/{id}/stream` endpoint subscribes to Redis pub/sub channel
+`{prefix}:run:{run_id}`. Events have shape `{kind, run_id, node, ts, payload}`.
+
+Terminal kinds: `run.completed`, `run.failed`, `run.awaiting_human`.
+
+When Redis is unavailable, the stream emits `stream.degraded` and clients fall back
+to polling.

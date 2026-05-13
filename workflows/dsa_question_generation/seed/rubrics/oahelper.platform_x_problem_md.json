@@ -1,0 +1,11 @@
+{
+  "platform": "oahelper",
+  "artefact_kind": "platform_x_problem_md",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "format", "label": "Platform X Markdown Format", "weight": 0.50, "description": "Output follows Platform X markdown conventions (H2 sections)."},
+    {"id": "completeness", "label": "Completeness", "weight": 0.30, "description": "All sections present: Problem, Input, Output, Constraints, Examples."},
+    {"id": "fidelity", "label": "Content Fidelity", "weight": 0.20, "description": "Content accurately represents the original problem."}
+  ]
+}

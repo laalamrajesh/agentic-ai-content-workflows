@@ -1,0 +1,11 @@
+{
+  "platform": "platform_x",
+  "artefact_kind": "titles",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "relevance", "label": "Relevance", "weight": 0.40, "description": "Titles reflect the core concept of the problem."},
+    {"id": "engagement", "label": "Engagement", "weight": 0.30, "description": "Titles are catchy and motivating for students."},
+    {"id": "non_spoiler", "label": "Non-Spoiler", "weight": 0.30, "description": "Titles do not reveal the solution approach."}
+  ]
+}

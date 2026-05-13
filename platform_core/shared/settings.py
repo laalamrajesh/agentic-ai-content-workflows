@@ -67,6 +67,13 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = "openai/text-embedding-3-small"
     EMBEDDING_DIMENSIONS: int = 1536
 
+    # ----------------------------------------------------------- langgraph
+    LANGGRAPH_CHECKPOINTER: str = "memory"
+    LANGGRAPH_CHECKPOINTER_DSN: str | None = None
+    DEFAULT_TENANT_ID: str = "nxt"
+    ALLOW_DEFAULT_TENANT: bool = True
+    MAX_RETRIES: int = 3
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

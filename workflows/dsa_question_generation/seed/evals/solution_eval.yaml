@@ -1,0 +1,30 @@
+- artefact_kind: solution
+  content_md: |
+    import sys
+    from collections import deque
+    
+    def solve():
+        input_data = sys.stdin.read().split()
+        idx = 0
+        n, k = int(input_data[idx]), int(input_data[idx+1])
+        idx += 2
+        nums = [int(input_data[idx+i]) for i in range(n)]
+        
+        dq = deque()
+        result = []
+        
+        for i in range(n):
+            # Remove indices out of window
+            while dq and dq[0] < i - k + 1:
+                dq.popleft()
+            # Remove smaller elements
+            while dq and nums[dq[-1]] < nums[i]:
+                dq.pop()
+            dq.append(i)
+            if i >= k - 1:
+                result.append(nums[dq[0]])
+        
+        print(*result)
+    
+    solve()
+  expected_verdict: PASS

@@ -1,5 +1,22 @@
 # Tooling-only configuration. Dependencies are managed via requirements.txt.
 
+[project]
+name = "agentic-ai-content-workflows"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[project.scripts]
+eval-bootstrap = "workflows.dsa_question_generation.evaluators.eval_bootstrap:main"
+eval-run = "workflows.dsa_question_generation.evaluators.eval_run:main"
+eval-record = "workflows.dsa_question_generation.evaluators.eval_record:main"
+ingest-questions = "workflows.dsa_question_generation.evaluators.ingest_questions:main"
+ingest-editorials = "workflows.dsa_question_generation.evaluators.ingest_editorials:main"
+ingest-mcqs = "workflows.dsa_question_generation.evaluators.ingest_mcqs:main"
+ingest-competitor-dump = "workflows.dsa_question_generation.evaluators.ingest_competitor_dump:main"
+seed-taxonomy = "workflows.dsa_question_generation.evaluators.seed_taxonomy:main"
+seed-tenant = "scripts.seed_tenant_dsa_question_generation:main"
+migrate-l4-data = "scripts.migrate_l4_data_to_default_tenant:main"
+
 [tool.ruff]
 line-length = 110
 target-version = "py311"

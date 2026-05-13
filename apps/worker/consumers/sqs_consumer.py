@@ -1,11 +1,4 @@
-"""Async SQS long-polling consumer.
-
-The consumer is intentionally simple: it pulls a batch, processes each
-message in parallel up to ``WORKER_CONCURRENCY``, and deletes only the
-messages that processed successfully. Failed messages are left in the
-queue for SQS visibility-timeout retries (and DLQ if configured at the
-queue level).
-"""
+"""Async SQS long-polling consumer."""
 
 from __future__ import annotations
 
@@ -21,7 +14,8 @@ from platform_core.shared.settings import settings
 
 log = get_logger(__name__)
 
-MessageHandler = Callable[[str], Awaitable[None]]
+# Updated: handler now receives (body: str, attrs: dict[str, str])
+MessageHandler = Callable[[str, dict[str, str]], Awaitable[None]]
 
 
 class SQSConsumer:
@@ -73,8 +67,6 @@ class SQSConsumer:
                     )
                 except Exception as exc:
                     log.error("worker.receive_failed", error=str(exc))
-                    # Backoff briefly before retrying so a misconfigured
-                    # queue URL doesn't spin a hot loop.
                     await asyncio.sleep(2)
                     continue
 
@@ -91,13 +83,17 @@ class SQSConsumer:
         async with self._semaphore:
             body: str = message["Body"]
             receipt: str = message["ReceiptHandle"]
+            # Extract all string-type message attributes.
+            attrs: dict[str, str] = {
+                k: v["StringValue"]
+                for k, v in (message.get("MessageAttributes") or {}).items()
+                if v.get("DataType") == "String"
+            }
             try:
-                # Light validation so a bad message body doesn't crash the worker.
                 json.loads(body)
-                await self._handler(body)
+                await self._handler(body, attrs)
             except Exception as exc:
                 log.error("worker.message_failed", error=str(exc))
-                # Leave message in queue for retry / DLQ.
                 return
             try:
                 await sqs.delete_message(QueueUrl=self._queue_url, ReceiptHandle=receipt)

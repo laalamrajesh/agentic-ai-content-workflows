@@ -1,0 +1,11 @@
+{
+  "platform": "platform_x",
+  "artefact_kind": "reallife",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "relevance", "label": "Scenario Relevance", "weight": 0.50, "description": "Real-world scenario maps naturally to the problem."},
+    {"id": "engagement", "label": "Student Engagement", "weight": 0.30, "description": "Scenario is interesting and relatable to target audience."},
+    {"id": "conciseness", "label": "Conciseness", "weight": 0.20, "description": "Scenario is under 200 words and to the point."}
+  ]
+}

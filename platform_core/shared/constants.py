@@ -6,6 +6,7 @@ from __future__ import annotations
 MSG_ATTR_TENANT_ID = "tenant_id"
 MSG_ATTR_WORKFLOW_NAME = "workflow_name"
 MSG_ATTR_EXECUTION_ID = "execution_id"
+MSG_ATTR_MSG_TYPE = "msg_type"
 
 # Langfuse trace metadata keys.
 LF_META_TENANT_ID = "tenant_id"

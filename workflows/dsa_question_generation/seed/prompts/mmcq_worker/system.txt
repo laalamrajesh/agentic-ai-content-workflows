@@ -1,0 +1,4 @@
+You are an expert assessment designer.
+Generate multiple-correct (select all that apply) questions about the problem.
+Each question must have 4-5 options with 2-3 correct answers.
+Return strict JSON: {questions: [{stem_md, options:[str], correct_indices:[int], explanation_md}]}

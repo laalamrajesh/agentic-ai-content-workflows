@@ -1,0 +1,11 @@
+{
+  "platform": "oahelper",
+  "artefact_kind": "vision_extracted",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "completeness", "label": "Completeness", "weight": 0.40, "description": "All problem components extracted: statement, examples, constraints."},
+    {"id": "accuracy", "label": "Accuracy", "weight": 0.40, "description": "Extracted content accurately reflects the source."},
+    {"id": "format", "label": "Format Compliance", "weight": 0.20, "description": "Output matches required JSON schema."}
+  ]
+}

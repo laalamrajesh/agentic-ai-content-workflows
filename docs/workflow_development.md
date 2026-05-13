@@ -125,3 +125,95 @@ Every async helper that does meaningful work should be wrapped in `@traced`.
 The platform already wraps DSPy / tools / MCP / retrieval / LiteLLM calls,
 so you only need to decorate **your nodes** and any custom helpers you
 care about seeing in Langfuse.
+
+---
+
+## DSA Question Generation — Reference Implementation
+
+`dsa_question_generation` is the reference workflow. Use it as the canonical example
+when building new workflows.
+
+### Full Folder Structure
+
+```
+workflows/dsa_question_generation/
+  __init__.py           ← side-effect imports (tools, scrapers)
+  workflow.py           ← top-level LangGraph supervisor
+  state.py              ← TypedDict extending WorkflowState
+  pipeline_config.py    ← normalize_pipeline_config()
+  vector_doc_ids.py     ← doc_id constants for vector_documents
+  README.md             ← workflow overview
+  agents/
+    _agent_loader.py    ← shared ResolvedAgent + resolve_agent()
+    agent_<name>.py     ← one per LLM agent (AGENT_NAME, PROMPT_KEY, SKILL_KEY)
+  nodes/
+    node_<name>.py      ← one per graph node
+    uc_<x>_graph.py     ← compiled subgraph per use case
+  dspy/
+    signatures/         ← dspy.Signature subclasses (InputField + OutputField)
+    generators/         ← dspy.Module wrapping dspy.Predict
+    reviewers/          ← dspy.Module wrapping dspy.ChainOfThought
+    evaluators/         ← offline scoring helpers
+  reviewer/             ← rubric_loader, scorer, verdict, hint_format
+  compiler/             ← code execution backends
+  scrapers/             ← competitor platform adapters
+  mistake_intel/        ← mistake pattern storage and distillation
+  tools/                ← utility helpers (scraping, doc extraction)
+  evaluators/           ← CLI tools for ingestion and offline eval
+  seed/
+    prompts/<agent>/system.txt  ← prompt templates per agent
+    rubrics/<platform>.<kind>.json  ← rubric dimensions
+    skills/*.md         ← skill markdown documents
+    taxonomy/concepts.json      ← concept taxonomy
+    evals/*.yaml        ← golden eval examples
+```
+
+### Adding a New Use Case
+
+1. Create `nodes/uc_<x>_graph.py` with a `build_uc_<x>_subgraph(ctx)` function
+2. Register it in `workflow.py` supervisor's `_build_graph()` conditional edges
+3. Add node files under `nodes/`
+4. Add DSPy signatures and generators under `dspy/`
+
+### Agent + Node Pattern
+
+```python
+# agents/agent_foo.py
+AGENT_NAME = "foo"
+PROMPT_KEY = "system"
+SKILL_KEY = "house_style"  # or None
+
+async def resolve_agent_foo(ctx) -> ResolvedAgent:
+    return await resolve_agent(ctx, agent_name=AGENT_NAME, prompt_key=PROMPT_KEY, skill_key=SKILL_KEY)
+```
+
+```python
+# nodes/node_foo.py
+@traced(name="my_workflow.foo", kind=TraceKind.NODE)
+async def run(state, *, ctx):
+    agent = await resolve_agent_foo(ctx)
+    composed = ctx.exec.build_llm_context(prompt=agent.prompt, skill_md=agent.skill)
+    with dspy.context(lm=ctx.exec.make_dspy_lm(agent.model_config)):
+        pred = FooGenerator()(context=composed, ...)
+    return {"artefacts": {...}}
+```
+
+### Prompts
+
+Prompts live in `seed/prompts/<agent_name>/<key>.txt`. Seed them with:
+```bash
+seed-tenant --tenant-id <tenant> --workflow dsa_question_generation
+```
+
+### Rubrics
+
+Rubrics live in `seed/rubrics/<platform>.<kind>.json`. They are seeded into the
+`skills` table with key prefix `rubric.<platform>.<kind>` and loaded at review time.
+
+### Registering the Workflow
+
+Add to `workflows/workflow_registry.py`:
+```python
+from workflows.my_workflow.workflow import build_graph
+WORKFLOW_REGISTRY["my_workflow"] = build_graph
+```

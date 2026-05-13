@@ -1,0 +1,11 @@
+{
+  "platform": "platform_x",
+  "artefact_kind": "followups",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "variety", "label": "Variety", "weight": 0.40, "description": "Follow-ups cover different dimensions: harder variant, generalization, relaxed constraint."},
+    {"id": "educational_value", "label": "Educational Value", "weight": 0.40, "description": "Follow-ups deepen understanding of the core concepts."},
+    {"id": "clarity", "label": "Clarity", "weight": 0.20, "description": "Each follow-up is clearly stated and unambiguous."}
+  ]
+}

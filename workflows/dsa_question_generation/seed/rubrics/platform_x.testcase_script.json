@@ -1,0 +1,11 @@
+{
+  "platform": "platform_x",
+  "artefact_kind": "testcase_script",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "coverage", "label": "Test Coverage", "weight": 0.40, "description": "Tests cover edge cases, small inputs, and stress tests."},
+    {"id": "correctness", "label": "Script Correctness", "weight": 0.40, "description": "Test script runs without errors and validates solve() correctly."},
+    {"id": "count", "label": "Test Count", "weight": 0.20, "description": "Sufficient number of test cases as requested."}
+  ]
+}
