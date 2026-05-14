@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     LANGFUSE_SECRET_KEY: str | None = None
     LANGFUSE_HOST: str = "https://cloud.langfuse.com"
     LANGFUSE_ENABLED: bool = True
+    # Falls back to APP_ENV when unset (see LangfuseTracer init).
+    LANGFUSE_TRACING_ENVIRONMENT: str | None = None
+    LANGFUSE_RELEASE: str | None = None
+    LANGFUSE_DEBUG: bool = False
+    LANGFUSE_SAMPLE_RATE: float = 1.0
 
     # -------------------------------------------------------------- litellm
     LITELLM_DEFAULT_MODEL: str = "openai/gpt-4o-mini"

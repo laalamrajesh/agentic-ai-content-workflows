@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from platform_core.model_router.litellm_router import LiteLLMRouter, get_litellm_router
+from platform_core.observability.tracing import observed, update_current_observation
 from platform_core.shared.settings import settings
 
 
@@ -26,9 +27,14 @@ class EmbeddingService:
     def dimensions(self) -> int:
         return settings.EMBEDDING_DIMENSIONS
 
+    @observed(name="embed", as_type="embedding")
     async def embed(self, texts: list[str]) -> list[list[float]]:
         """Return a list of embedding vectors aligned with ``texts``."""
 
+        update_current_observation(
+            input={"text_count": len(texts)},
+            metadata={"model": self._model},
+        )
         if not texts:
             return []
         response: Any = await self._router.aembedding(model=self._model, inputs=texts)

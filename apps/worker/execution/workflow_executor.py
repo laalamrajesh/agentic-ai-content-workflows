@@ -13,11 +13,18 @@ Lifecycle:
 Handles two message types:
   execute_run  — initial workflow invocation (default)
   resume_run   — HITL resume (re-enters interrupted graph via Command(resume=...))
+
+The whole execution is wrapped in a single Langfuse v4 root span +
+``propagate_attributes`` block so every nested observation (node spans
+from the LangChain callback handler, LiteLLM generations, platform
+helpers like retrieval/tools/mcp) inherits ``user_id`` / ``session_id``
+/ ``tags`` / ``metadata`` automatically.
 """
 
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from typing import Any
 from uuid import UUID
 
@@ -25,11 +32,6 @@ from apps.worker.execution.execution_context import ExecutionContext
 from apps.worker.execution.execution_state_manager import ExecutionStateManager
 from platform_core.observability.logging.logger import get_logger
 from platform_core.observability.tracing.langfuse_tracer import get_langfuse_tracer
-from platform_core.observability.tracing.trace_decorator import (
-    reset_active_trace,
-    set_active_trace,
-    traced,
-)
 from platform_core.orchestration.events.event_publisher import get_event_publisher
 from platform_core.orchestration.events.graph_context import (
     get_last_node,
@@ -44,8 +46,8 @@ from platform_core.shared.constants import (
     LF_META_WORKFLOW_NAME,
     MSG_ATTR_MSG_TYPE,
 )
-from platform_core.shared.enums import TraceKind
 from platform_core.shared.exceptions import WorkflowNotFoundError
+from platform_core.shared.settings import settings
 from platform_core.storage.postgres.repositories.workflow_execution_repository import (
     WorkflowExecutionRepository,
 )
@@ -99,69 +101,122 @@ class WorkflowExecutor:
             msg_type=msg_type,
         )
 
-        trace = self._tracer.trace(
-            name=f"workflow:{workflow_name}",
-            user_id=tenant_id,
-            metadata={
-                LF_META_TENANT_ID: tenant_id,
-                LF_META_WORKFLOW_NAME: workflow_name,
-                LF_META_EXECUTION_ID: str(execution_id),
-            },
-            tags=[f"tenant:{tenant_id}", f"workflow:{workflow_name}"],
-        )
-        trace_id: str | None = (
-            getattr(trace, "trace_id", None) or getattr(trace, "id", None)
-            if trace is not None
-            else None
-        )
-        tokens = set_active_trace(trace, trace_id)
-
         try:
-            async with session_scope() as session:
-                node_exec = NodeExecutor(
-                    session=session,
-                    tenant_id=tenant_id,
-                    workflow_name=workflow_name,
-                    execution_id=str(execution_id),
-                )
-                ctx = ExecutionContext(
-                    tenant_id=tenant_id,
-                    workflow_name=workflow_name,
-                    execution_id=execution_id,
-                    session=session,
-                    node_executor=node_exec,
-                    langfuse_trace_id=trace_id,
-                )
-                graph_ctx_tokens = set_graph_context(
-                    publisher=get_event_publisher(),
-                    run_id=str(execution_id),
-                    checkpoint_fn=lambda patch: WorkflowExecutionRepository(session)
-                    .patch_state_blob(execution_id, patch),
-                )
-                try:
-                    builder = WORKFLOW_REGISTRY[workflow_name]
-                    graph = builder(ctx)
-
-                    if msg_type == "execute_run":
-                        await self._run_initial(ctx, graph, payload, session)
-                    elif msg_type == "resume_run":
-                        await self._run_resume(ctx, graph, payload, session)
-                    else:
-                        raise ValueError(f"unknown msg_type={msg_type!r}")
-                finally:
-                    reset_graph_context(graph_ctx_tokens)
+            await self._execute_traced(
+                execution_id=execution_id,
+                tenant_id=tenant_id,
+                workflow_name=workflow_name,
+                msg_type=msg_type,
+                payload=payload,
+            )
         finally:
-            reset_active_trace(tokens)
-            if trace is not None:
-                try:
-                    trace.update(output={"status": "complete"})
-                except Exception:
-                    pass
-                try:
-                    trace.end()
-                except Exception:
-                    pass
             self._tracer.flush()
+
+    async def _execute_traced(
+        self,
+        *,
+        execution_id: UUID,
+        tenant_id: str,
+        workflow_name: str,
+        msg_type: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """Open the Langfuse root span (when enabled) and run the workflow.
+
+        Falls back to ``nullcontext()`` so the execution still works when
+        Langfuse is disabled or fails to initialise.
+        """
+
+        root_cm: Any = nullcontext()
+        propagate_cm: Any = nullcontext()
+        trace_id: str | None = None
+
+        if self._tracer.enabled:
+            try:
+                from langfuse import get_client, propagate_attributes
+
+                langfuse = get_client()
+                root_cm = langfuse.start_as_current_observation(
+                    name=f"workflow:{workflow_name}",
+                    as_type="span",
+                    input={
+                        "tenant_id": tenant_id,
+                        "workflow_name": workflow_name,
+                        "execution_id": str(execution_id),
+                        "msg_type": msg_type,
+                        "input": payload.get("input") or {},
+                    },
+                )
+                propagate_cm = propagate_attributes(
+                    trace_name=f"workflow:{workflow_name}",
+                    user_id=tenant_id,
+                    session_id=str(execution_id),
+                    tags=[
+                        f"tenant:{tenant_id}",
+                        f"workflow:{workflow_name}",
+                        f"env:{settings.APP_ENV}",
+                        f"msg_type:{msg_type}",
+                    ],
+                    metadata={
+                        LF_META_TENANT_ID: tenant_id,
+                        LF_META_WORKFLOW_NAME: workflow_name,
+                        LF_META_EXECUTION_ID: str(execution_id),
+                    },
+                )
+            except Exception:
+                # Tracer wiring must never break execution.
+                root_cm = nullcontext()
+                propagate_cm = nullcontext()
+
+        with root_cm as root_span, propagate_cm:
+            if self._tracer.enabled:
+                try:
+                    from langfuse import get_client
+
+                    trace_id = get_client().get_current_trace_id()
+                except Exception:
+                    trace_id = None
+
+            try:
+                async with session_scope() as session:
+                    node_exec = NodeExecutor(
+                        session=session,
+                        tenant_id=tenant_id,
+                        workflow_name=workflow_name,
+                        execution_id=str(execution_id),
+                    )
+                    ctx = ExecutionContext(
+                        tenant_id=tenant_id,
+                        workflow_name=workflow_name,
+                        execution_id=execution_id,
+                        session=session,
+                        node_executor=node_exec,
+                        langfuse_trace_id=trace_id,
+                    )
+                    graph_ctx_tokens = set_graph_context(
+                        publisher=get_event_publisher(),
+                        run_id=str(execution_id),
+                        checkpoint_fn=lambda patch: WorkflowExecutionRepository(session)
+                        .patch_state_blob(execution_id, patch),
+                    )
+                    try:
+                        builder = WORKFLOW_REGISTRY[workflow_name]
+                        graph = builder(ctx)
+
+                        if msg_type == "execute_run":
+                            await self._run_initial(ctx, graph, payload, session)
+                        elif msg_type == "resume_run":
+                            await self._run_resume(ctx, graph, payload, session)
+                        else:
+                            raise ValueError(f"unknown msg_type={msg_type!r}")
+                    finally:
+                        reset_graph_context(graph_ctx_tokens)
+            finally:
+                if root_span is not None:
+                    try:
+                        root_span.update(output={"status": "complete"})
+                    except Exception:
+                        pass
 
     async def _run_initial(self, ctx: ExecutionContext, graph: Any, payload: dict[str, Any], session: Any) -> None:
         state_mgr = ExecutionStateManager(session)

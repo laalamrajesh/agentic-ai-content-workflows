@@ -29,6 +29,7 @@ from platform_core.model_router.model_config_loader import (
     ResolvedModelConfig,
     load_model_config,
 )
+from platform_core.observability.tracing import observed, update_current_observation
 from platform_core.shared.types import RetrievalHit
 from platform_core.storage.postgres.repositories.agent_config_repository import (
     AgentConfigRepository,
@@ -92,9 +93,13 @@ class NodeExecutor:
         self._llm = litellm_router or get_litellm_router()
 
     # --------------------------------------------------------------- prompts
+    @observed(name="config.get_prompt", as_type="span")
     async def get_prompt(
         self, *, agent_name: str, key: str, version: int | None = None
     ) -> str:
+        update_current_observation(
+            input={"agent_name": agent_name, "key": key, "version": version},
+        )
         prompt = await self._prompts.get(
             tenant_id=self.tenant_id,
             workflow_name=self.workflow_name,
@@ -102,20 +107,30 @@ class NodeExecutor:
             key=key,
             version=version,
         )
+        update_current_observation(
+            output={"length": len(prompt.content), "version": getattr(prompt, "version", None)},
+        )
         return prompt.content
 
     # ---------------------------------------------------------------- skills
+    @observed(name="config.get_skill", as_type="span")
     async def get_skill(self, *, agent_name: str, key: str) -> str:
+        update_current_observation(
+            input={"agent_name": agent_name, "key": key},
+        )
         skill = await self._skills.get(
             tenant_id=self.tenant_id,
             workflow_name=self.workflow_name,
             agent_name=agent_name,
             key=key,
         )
+        update_current_observation(output={"length": len(skill.content_md)})
         return skill.content_md
 
     # --------------------------------------------------------- agent configs
+    @observed(name="config.get_agent_config", as_type="span")
     async def get_agent_config(self, *, agent_name: str) -> ResolvedAgentConfig:
+        update_current_observation(input={"agent_name": agent_name})
         model = await load_model_config(
             session=self._session,
             tenant_id=self.tenant_id,
@@ -128,6 +143,9 @@ class NodeExecutor:
             tenant_id=self.tenant_id,
             workflow_name=self.workflow_name,
             agent_name=agent_name,
+        )
+        update_current_observation(
+            output={"model": getattr(model, "model", None) or getattr(model, "name", None)},
         )
         return ResolvedAgentConfig(model=model, dspy=dict(row.dspy_config or {}))
 

@@ -16,6 +16,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from platform_core.observability.tracing import observed, update_current_observation
 from platform_core.shared.enums import MCPTransport
 from platform_core.shared.exceptions import ConfigurationError, MCPConnectionError
 from platform_core.storage.postgres.repositories.mcp_config_repository import (
@@ -40,6 +41,7 @@ class MCPClient:
         self._agent_name = agent_name
         self._repo = MCPConfigRepository(session)
 
+    @observed(name="mcp.call", as_type="tool")
     async def call(
         self,
         *,
@@ -48,6 +50,15 @@ class MCPClient:
         arguments: dict[str, Any] | None = None,
     ) -> Any:
         """Invoke ``tool`` on the configured MCP ``server``."""
+
+        update_current_observation(
+            input={"server": server, "tool": tool, "arguments": arguments or {}},
+            metadata={
+                "tenant_id": self._tenant_id,
+                "workflow_name": self._workflow_name,
+                "agent_name": self._agent_name,
+            },
+        )
 
         cfg = await self._repo.get(
             tenant_id=self._tenant_id,

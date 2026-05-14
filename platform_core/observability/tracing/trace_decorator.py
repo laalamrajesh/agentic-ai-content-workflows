@@ -1,154 +1,179 @@
-"""``@traced`` decorator and trace-context propagation.
+"""``@traced`` — thin facade over the Langfuse v4 ``@observe`` decorator.
 
-The decorator wraps an async function as a Langfuse span that nests under
-whatever span is currently active in the caller's context. This is how
-nested DSPy / tool / MCP / retrieval calls automatically appear inside
-the right node, and the right node inside the right execution.
+In v4, the SDK uses OpenTelemetry context for parent/child propagation,
+which is async-safe out of the box and shared with framework
+integrations (LangChain, LiteLLM, OpenAI, etc.). That replaces the
+bespoke ``contextvars``-based plumbing we had on v2.
 
-When Langfuse is disabled (no keys configured) the decorator becomes a
-no-op so workflows can keep ``@traced`` annotations everywhere without
-runtime cost.
+This wrapper exists for two reasons:
+* Workflows already in the tree (``workflow_one``, ``dsa_question_generation``)
+  import ``@traced`` and we don't want to churn ~40 files for a rename.
+* The wrapper defaults ``capture_args=False``: workflow node functions
+  are called by LangGraph as ``node(state, *, ctx)``, and ``ctx`` carries
+  a live SQLAlchemy session and an executor — neither serialisable nor
+  appropriate to dump into Langfuse. Authors that genuinely want to
+  capture inputs can pass ``capture_args=True`` and the SDK's mask
+  function will scrub sensitive keys.
+
+Authors of *new* workflows do not need this decorator at all — the
+LangGraph callback handler attached by ``WorkflowRunner._cfg(ctx)``
+auto-instruments every node.
 """
 
 from __future__ import annotations
 
-import contextvars
 import functools
 from collections.abc import Awaitable, Callable
-from typing import Any, ParamSpec, TypeVar
+from typing import Any, Literal, ParamSpec, TypeVar
 
-from platform_core.observability.tracing.langfuse_tracer import get_langfuse_tracer
 from platform_core.shared.enums import TraceKind
-from platform_core.shared.utils import safe_json_dumps, truncate
 
 P = ParamSpec("P")
 R = TypeVar("R")
 
-# Holds the currently active Langfuse trace or span. Async-safe via
-# contextvars so nested coroutines inherit the right parent automatically.
-_CURRENT_SPAN: contextvars.ContextVar[Any | None] = contextvars.ContextVar(
-    "platform_current_span", default=None
-)
-_CURRENT_TRACE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
-    "platform_current_trace_id", default=None
-)
+ObservationType = Literal[
+    "span", "generation", "embedding", "agent", "tool", "chain", "retriever", "evaluator", "guardrail"
+]
 
 
 def current_trace_id() -> str | None:
-    """Return the active Langfuse trace id, or ``None`` if not in a trace."""
+    """Return the active Langfuse trace id, or ``None`` if not in a trace.
 
-    return _CURRENT_TRACE_ID.get()
+    Backed by ``langfuse.get_client().get_current_trace_id()`` which
+    reads the active OpenTelemetry context. Safe to call from anywhere —
+    returns ``None`` when Langfuse is disabled or no span is active.
+    """
 
+    try:
+        from langfuse import get_client
 
-def _serialize(value: Any) -> Any:
-    """Truncate large values so traces don't carry megabytes of payload."""
-
-    if isinstance(value, dict):
-        return {k: _serialize(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_serialize(v) for v in value]
-    if isinstance(value, (str, bytes)):
-        text = value.decode("utf-8", "replace") if isinstance(value, bytes) else value
-        return truncate(text, 4000)
-    return value
-
-
-def set_active_trace(trace: Any | None, trace_id: str | None) -> tuple[Any, Any]:
-    """Bind ``trace`` as the current span. Returns tokens for resetting."""
-
-    span_token = _CURRENT_SPAN.set(trace)
-    id_token = _CURRENT_TRACE_ID.set(trace_id)
-    return span_token, id_token
-
-
-def reset_active_trace(tokens: tuple[Any, Any]) -> None:
-    span_token, id_token = tokens
-    _CURRENT_SPAN.reset(span_token)
-    _CURRENT_TRACE_ID.reset(id_token)
+        return get_client().get_current_trace_id()
+    except Exception:
+        return None
 
 
 def traced(
     *,
     name: str | None = None,
     kind: TraceKind = TraceKind.NODE,
-    capture_args: bool = True,
-    capture_result: bool = True,
+    capture_args: bool = False,
+    capture_result: bool = False,
 ) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
-    """Wrap an async function as a Langfuse span.
+    """Wrap an async function as a Langfuse v4 observation.
 
-    The wrapped function may accept any signature; positional and keyword
-    arguments are captured as the span's input when ``capture_args`` is
-    true. The return value is captured as the span's output when
-    ``capture_result`` is true.
+    The wrapped function nests under whichever observation is currently
+    active in the OTel context (workflow root span, LangGraph node span,
+    etc.). Authored as a passthrough decorator so the tracer can no-op
+    completely when Langfuse is missing/disabled.
     """
 
     def decorator(func: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
-        span_name = name or f"{func.__module__}.{func.__qualname__}"
+        try:
+            from langfuse import get_client
+        except Exception:
+            return func
+
+        observation_name = name or f"{func.__module__}.{func.__qualname__}"
 
         @functools.wraps(func)
         async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            tracer = get_langfuse_tracer()
-            if not tracer.enabled:
+            # Tracer setup failures must never break the workflow. If we
+            # can't even build the span, fall through to plain execution.
+            try:
+                langfuse = get_client()
+                input_payload: Any = (
+                    {"args": list(args), "kwargs": dict(kwargs)}
+                    if capture_args
+                    else None
+                )
+                cm = langfuse.start_as_current_observation(
+                    name=observation_name,
+                    as_type="span",
+                    input=input_payload,
+                    metadata={"kind": kind.value},
+                )
+            except Exception:
                 return await func(*args, **kwargs)
 
-            parent = _CURRENT_SPAN.get()
-            input_payload = (
-                _serialize({"args": list(args), "kwargs": dict(kwargs)})
-                if capture_args
-                else None
-            )
-
-            span = None
-            tokens: tuple[Any, Any] | None = None
-            try:
-                if parent is not None:
-                    span = parent.span(name=span_name, input=input_payload, metadata={"kind": kind.value})
-                else:
-                    span = tracer.trace(
-                        name=span_name,
-                        metadata={"kind": kind.value},
-                    )
-                    if span is not None and capture_args:
-                        # ``Trace`` exposes ``update`` for input/output.
-                        try:
-                            span.update(input=input_payload)
-                        except Exception:
-                            pass
-
-                trace_id = getattr(span, "trace_id", None) or getattr(span, "id", None)
-                tokens = set_active_trace(span, trace_id)
-
-                result = await func(*args, **kwargs)
-
-                if span is not None and capture_result:
-                    try:
-                        span.update(output=_serialize(result))
-                    except Exception:
-                        pass
-
-                return result
-            except Exception as exc:
-                if span is not None:
-                    try:
-                        span.update(level="ERROR", status_message=truncate(str(exc), 500))
-                    except Exception:
-                        pass
-                raise
-            finally:
-                if span is not None:
-                    try:
-                        span.end()
-                    except Exception:
-                        # Older SDKs don't expose ``end`` on root traces.
-                        pass
-                if tokens is not None:
-                    reset_active_trace(tokens)
-                # Best-effort serialization; ignore JSON failures here.
+            with cm as span:
                 try:
-                    safe_json_dumps(input_payload)
-                except Exception:
-                    pass
+                    result = await func(*args, **kwargs)
+                except Exception as exc:
+                    try:
+                        span.update(level="ERROR", status_message=str(exc)[:500])
+                    except Exception:
+                        pass
+                    raise
+                if capture_result:
+                    try:
+                        span.update(output=result)
+                    except Exception:
+                        pass
+                return result
 
         return wrapper
 
     return decorator
+
+
+def observed(
+    *,
+    name: str,
+    as_type: ObservationType = "span",
+) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
+    """Mark a platform-layer async helper as a typed Langfuse observation.
+
+    Inputs/outputs are NOT auto-captured — the method body should call
+    ``platform_core.observability.tracing.update_current_observation``
+    with an explicit, scrubbed payload (e.g. retriever: input ``{"query":
+    q, "k": k}``, output ``{"hit_count": n}``). This satisfies the
+    skill's guidance to expose only relevant data on traces.
+
+    Use ``@traced`` for workflow nodes; use ``@observed`` for typed
+    platform helpers (retriever, tool, mcp, generation, etc.).
+    """
+
+    def decorator(func: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
+        @functools.wraps(func)
+        async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            try:
+                from langfuse import get_client
+
+                cm = get_client().start_as_current_observation(
+                    name=name,
+                    as_type=as_type,
+                )
+            except Exception:
+                return await func(*args, **kwargs)
+
+            with cm as span:
+                try:
+                    return await func(*args, **kwargs)
+                except Exception as exc:
+                    try:
+                        span.update(level="ERROR", status_message=str(exc)[:500])
+                    except Exception:
+                        pass
+                    raise
+
+        return wrapper
+
+    return decorator
+
+
+def update_current_observation(**kwargs: Any) -> None:
+    """Set attributes on the currently active Langfuse observation.
+
+    Thin wrapper around ``langfuse.update_current_observation`` that
+    silently no-ops when Langfuse is disabled or no observation is
+    active. Use to attach explicit ``input`` / ``output`` / ``metadata``
+    /``model`` /``usage_details`` /``level`` / ``status_message`` from
+    inside a function decorated with ``@observed`` or ``@traced``.
+    """
+
+    try:
+        from langfuse import get_client
+
+        get_client().update_current_observation(**kwargs)
+    except Exception:
+        pass

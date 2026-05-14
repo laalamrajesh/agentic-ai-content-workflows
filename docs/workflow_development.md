@@ -32,10 +32,6 @@ The platform only requires `workflow.py:build_graph(ctx)`. Everything else is co
 ## Node contract
 
 ```python
-from platform_core.observability.tracing.trace_decorator import traced
-from platform_core.shared.enums import TraceKind
-
-@traced(name="<your_workflow>.<node_name>", kind=TraceKind.NODE)
 async def my_node(state: dict, *, ctx) -> dict:
     # ctx.exec is the NodeExecutor, pre-bound to (tenant_id, workflow_name)
     prompt = await ctx.exec.get_prompt(agent_name="agent_one", key="draft")
@@ -56,6 +52,12 @@ async def my_node(state: dict, *, ctx) -> dict:
 
 Return a `dict` with the **state keys you want to update**. LangGraph merges
 the dict into state. Do not mutate `state` in place.
+
+> No tracing decorators required — the platform attaches a Langfuse
+> `CallbackHandler` to every LangGraph invocation, so each node call,
+> LLM/DSPy call, retrieval hit, tool invocation, and MCP call shows up
+> in Langfuse automatically. See [`docs/langfuse_setup.md`](langfuse_setup.md)
+> for the full trace tree.
 
 ### Reserved state keys
 
@@ -121,10 +123,38 @@ See [`docs/onboarding_guide.md`](onboarding_guide.md) for SQL examples.
 
 ## Tracing
 
-Every async helper that does meaningful work should be wrapped in `@traced`.
-The platform already wraps DSPy / tools / MCP / retrieval / LiteLLM calls,
-so you only need to decorate **your nodes** and any custom helpers you
-care about seeing in Langfuse.
+Tracing is provided by the platform — workflow code does not need to
+import any Langfuse helpers. The wiring is:
+
+* `WorkflowExecutor` opens a root span per execution and propagates
+  `user_id` / `session_id` / `tags` / `metadata` to every observation
+  inside the run.
+* `WorkflowRunner` attaches `langfuse.langchain.CallbackHandler` to
+  `graph.ainvoke(...)`, which auto-creates a span for every LangGraph
+  node.
+* LiteLLM's `langfuse_otel` callback (registered once at boot) emits a
+  `generation` observation per LLM call with model, prompt, response,
+  tokens, latency, and cost. DSPy goes through LiteLLM, so DSPy calls
+  are traced the same way.
+* Platform helpers (`ctx.exec.retrieve`, `ctx.exec.invoke_tool`,
+  `ctx.exec.mcp_call`, `EmbeddingService.embed`, `get_prompt`,
+  `get_skill`, `get_agent_config`) are decorated with `@observed` and
+  produce typed observations under the active node span.
+
+If you want to wrap a custom helper of your own:
+
+```python
+from platform_core.observability.tracing import observed, update_current_observation
+
+@observed(name="<your_workflow>.<helper>", as_type="span")
+async def my_helper(...):
+    update_current_observation(input={"k": ...})
+    ...
+```
+
+`@traced(name=..., kind=TraceKind.NODE)` still exists for backward
+compatibility with the existing reference workflows; new workflows can
+ignore it entirely.
 
 ---
 
@@ -189,7 +219,6 @@ async def resolve_agent_foo(ctx) -> ResolvedAgent:
 
 ```python
 # nodes/node_foo.py
-@traced(name="my_workflow.foo", kind=TraceKind.NODE)
 async def run(state, *, ctx):
     agent = await resolve_agent_foo(ctx)
     composed = ctx.exec.build_llm_context(prompt=agent.prompt, skill_md=agent.skill)
