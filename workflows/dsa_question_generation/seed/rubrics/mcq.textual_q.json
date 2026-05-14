@@ -1,0 +1,11 @@
+{
+  "platform": "mcq",
+  "artefact_kind": "textual_q",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "depth", "label": "Question Depth", "weight": 0.40, "description": "Questions require analytical thinking, not just recall."},
+    {"id": "answer_quality", "label": "Model Answer Quality", "weight": 0.40, "description": "Provided answers are comprehensive and accurate."},
+    {"id": "clarity", "label": "Clarity", "weight": 0.20, "description": "Questions are clearly phrased."}
+  ]
+}

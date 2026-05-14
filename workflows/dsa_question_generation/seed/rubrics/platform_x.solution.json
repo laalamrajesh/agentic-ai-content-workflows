@@ -1,0 +1,13 @@
+{
+  "platform": "platform_x",
+  "artefact_kind": "solution",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "correctness", "label": "Correctness", "weight": 0.40, "description": "Solution produces correct output for all valid inputs including edge cases."},
+    {"id": "completeness", "label": "Completeness", "weight": 0.20, "description": "Contains solve() function and full stdin/stdout runner."},
+    {"id": "efficiency", "label": "Efficiency", "weight": 0.20, "description": "Time and space complexity is appropriate for the problem constraints."},
+    {"id": "readability", "label": "Readability", "weight": 0.10, "description": "Code is clean, follows PEP 8, uses descriptive variable names."},
+    {"id": "edge_cases", "label": "Edge Case Handling", "weight": 0.10, "description": "Solution explicitly handles boundary conditions."}
+  ]
+}

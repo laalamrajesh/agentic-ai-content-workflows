@@ -1,0 +1,11 @@
+{
+  "platform": "platform_x",
+  "artefact_kind": "hints",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "progressiveness", "label": "Progressive Disclosure", "weight": 0.40, "description": "Each hint reveals slightly more than the previous."},
+    {"id": "non_revealing", "label": "Non Solution-Revealing", "weight": 0.40, "description": "No hint directly gives away the complete solution."},
+    {"id": "clarity", "label": "Clarity", "weight": 0.20, "description": "Hints are clear and actionable."}
+  ]
+}

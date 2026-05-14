@@ -1,0 +1,11 @@
+{
+  "platform": "oahelper",
+  "artefact_kind": "oahelper_problem_json",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "format", "label": "OAHelper Format", "weight": 0.50, "description": "Output strictly follows OAHelper JSON schema."},
+    {"id": "completeness", "label": "Completeness", "weight": 0.30, "description": "All required fields present and non-empty."},
+    {"id": "fidelity", "label": "Content Fidelity", "weight": 0.20, "description": "Converted content accurately represents the original problem."}
+  ]
+}

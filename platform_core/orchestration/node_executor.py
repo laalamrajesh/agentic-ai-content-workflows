@@ -192,3 +192,22 @@ class NodeExecutor:
             retrieval_hits=retrieval_hits,
             mcp_payloads=mcp_payloads,
         )
+
+    # ------------------------------------------------------------ session
+    @property
+    def session(self) -> AsyncSession:
+        """Expose the DB session so nodes can construct domain repositories."""
+        return self._session
+
+    # ----------------------------------------------------------- events
+    async def emit_event(
+        self, kind: str, node: str, payload: dict[str, Any] | None = None
+    ) -> None:
+        """Publish a structured SSE event. Fail-open."""
+        from platform_core.orchestration.events.graph_context import emit_event as _emit
+        await _emit(kind, node, payload)
+
+    async def checkpoint_state(self, patch: dict[str, Any]) -> None:
+        """Merge patch into workflow_executions.state_blob. Fail-open."""
+        from platform_core.orchestration.events.graph_context import checkpoint_state as _ckpt
+        await _ckpt(patch)

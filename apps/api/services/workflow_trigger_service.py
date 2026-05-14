@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from platform_core.observability.logging.logger import get_logger
 from platform_core.shared.constants import (
     MSG_ATTR_EXECUTION_ID,
+    MSG_ATTR_MSG_TYPE,
     MSG_ATTR_TENANT_ID,
     MSG_ATTR_WORKFLOW_NAME,
 )
@@ -95,6 +96,53 @@ class WorkflowTriggerService:
             workflow_name=workflow_name,
         )
         return execution_id
+
+    async def enqueue_resume(
+        self,
+        execution_id: UUID,
+        resume_payload: dict[str, Any],
+    ) -> None:
+        """Enqueue a resume_run SQS message for a HITL-paused execution."""
+        if not settings.SQS_QUEUE_URL:
+            raise ConfigurationError("SQS_QUEUE_URL is not configured")
+        row = await WorkflowExecutionRepository(self._session).get(execution_id)
+        from platform_core.shared.enums import ExecutionStatus
+        if row.status != ExecutionStatus.AWAITING_HUMAN.value:
+            raise ValueError(
+                f"Execution {execution_id} is in status {row.status!r}, "
+                "expected 'awaiting_human'"
+            )
+        body = json.dumps(
+            {
+                "execution_id": str(execution_id),
+                "tenant_id": row.tenant_id,
+                "workflow_name": row.workflow_name,
+                "resume_payload": resume_payload,
+            }
+        )
+        async with self._sqs_session.client("sqs") as sqs:
+            await sqs.send_message(
+                QueueUrl=settings.SQS_QUEUE_URL,
+                MessageBody=body,
+                MessageAttributes={
+                    MSG_ATTR_EXECUTION_ID: {
+                        "DataType": "String",
+                        "StringValue": str(execution_id),
+                    },
+                    MSG_ATTR_TENANT_ID: {
+                        "DataType": "String",
+                        "StringValue": row.tenant_id,
+                    },
+                    MSG_ATTR_WORKFLOW_NAME: {
+                        "DataType": "String",
+                        "StringValue": row.workflow_name,
+                    },
+                    MSG_ATTR_MSG_TYPE: {
+                        "DataType": "String",
+                        "StringValue": "resume_run",
+                    },
+                },
+            )
 
     async def _enqueue(
         self,

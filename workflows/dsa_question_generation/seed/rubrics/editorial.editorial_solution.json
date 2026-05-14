@@ -1,0 +1,12 @@
+{
+  "platform": "editorial",
+  "artefact_kind": "editorial_solution",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "correctness", "label": "Correctness", "weight": 0.30, "description": "Solution logic and code are mathematically correct."},
+    {"id": "completeness", "label": "All 5 Sections", "weight": 0.25, "description": "All sections present: Intuition, Approach, Pseudocode, Python, Complexity."},
+    {"id": "clarity", "label": "Clarity", "weight": 0.25, "description": "Explanation is clear, step-by-step, and accessible to target audience."},
+    {"id": "code_quality", "label": "Code Quality", "weight": 0.20, "description": "Python solution is idiomatic, well-commented, and handles edge cases."}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "platform": "platform_x",
+  "artefact_kind": "difficulty",
+  "pass_threshold": 0.85,
+  "needs_review_threshold": 0.70,
+  "dimensions": [
+    {"id": "calibration", "label": "Difficulty Calibration", "weight": 0.60, "description": "Difficulty rating matches the actual complexity and time required."},
+    {"id": "justification", "label": "Justification Quality", "weight": 0.40, "description": "Reasoning for the difficulty assessment is clear and well-justified."}
+  ]
+}

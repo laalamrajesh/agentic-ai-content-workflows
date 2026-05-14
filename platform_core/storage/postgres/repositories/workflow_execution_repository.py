@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -15,6 +16,27 @@ from platform_core.shared.utils import utcnow
 from platform_core.storage.postgres.models.workflow_execution_model import (
     WorkflowExecutionModel,
 )
+
+# Per-run asyncio locks to prevent concurrent state_blob merge conflicts.
+_state_locks: dict[UUID, asyncio.Lock] = {}
+_state_locks_lock = asyncio.Lock()
+
+
+async def _get_state_lock(execution_id: UUID) -> asyncio.Lock:
+    async with _state_locks_lock:
+        if execution_id not in _state_locks:
+            _state_locks[execution_id] = asyncio.Lock()
+        return _state_locks[execution_id]
+
+
+def _deep_merge(base: dict, patch: dict) -> dict:
+    result = dict(base)
+    for k, v in patch.items():
+        if k in result and isinstance(result[k], dict) and isinstance(v, dict):
+            result[k] = _deep_merge(result[k], v)
+        else:
+            result[k] = v
+    return result
 
 
 class WorkflowExecutionRepository:
@@ -101,3 +123,39 @@ class WorkflowExecutionRepository:
                 finished_at=finished_at or utcnow(),
             )
         )
+
+    async def mark_awaiting_human(
+        self, execution_id: UUID, gate_payload: dict[str, Any]
+    ) -> None:
+        await self._session.execute(
+            update(WorkflowExecutionModel)
+            .where(WorkflowExecutionModel.id == execution_id)
+            .values(
+                status=ExecutionStatus.AWAITING_HUMAN.value,
+                gate_payload=gate_payload,
+            )
+        )
+
+    async def mark_resumed(
+        self, execution_id: UUID, resume_payload: dict[str, Any]
+    ) -> None:
+        await self._session.execute(
+            update(WorkflowExecutionModel)
+            .where(WorkflowExecutionModel.id == execution_id)
+            .values(
+                status=ExecutionStatus.RUNNING.value,
+                last_resume_payload=resume_payload,
+                gate_payload=None,
+            )
+        )
+
+    async def patch_state_blob(self, execution_id: UUID, patch: dict[str, Any]) -> None:
+        lock = await _get_state_lock(execution_id)
+        async with lock:
+            row = await self.get(execution_id)
+            merged = _deep_merge(dict(row.state_blob or {}), patch)
+            await self._session.execute(
+                update(WorkflowExecutionModel)
+                .where(WorkflowExecutionModel.id == execution_id)
+                .values(state_blob=merged)
+            )
